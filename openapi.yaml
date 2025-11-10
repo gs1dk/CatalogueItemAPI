@@ -1,0 +1,662 @@
+﻿openapi: 3.0.3
+info:
+  title: Catalogue Item API (GS1 Denmark UAT)
+  version: v1
+  description: |
+    Reverse-engineered mapping of https://uat.gs1tradesync.dk:5443/helpPages/catalogueItemApi/index#!
+    based on network traces captured with Chrome DevTools MCP on 2025-11-07.
+    The original Swagger document is 2.0; this file upgrades the description to OpenAPI 3.0
+    with sanitized schemas and real-world examples gathered during interactive testing.
+servers:
+  - url: https://uat.gs1tradesync.dk:5443
+security:
+  - bearerAuth: []
+paths:
+  /Account/Token:
+    post:
+      tags: [Account]
+      summary: Request a bearer JWT
+      description: |
+        Exchange GS1 Denmark credentials for a JWT token. This is the only endpoint that does not
+        require authentication.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenRequest'
+            example:
+              UserEmail: user@example.com
+              Password: P@ssw0rd!
+      responses:
+        '200':
+          description: JWT access token encoded as a JSON string
+          content:
+            application/json:
+              schema:
+                type: string
+              example: "<jwt-token-string>"
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /CatalogueItem/Draft/CreateOne:
+    post:
+      tags: [CatalogueItem]
+      summary: Create a single draft item synchronously
+      description: |
+        Saves a single draft immediately. GS1 validation feedback is returned inline via
+        `Gs1ResponseMessage`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DraftCreateRequest'
+            example:
+              DraftItem:
+                Identifier: Draft_e4c86f6e-46f5-4db5-9360-0bde6f9ac2c7
+                DataRecipient: '5712345000007'
+                TradeItem:
+                  Gtin: '01762525060043'
+                  TargetSector: ['FMCG']
+                  TradeItemDescriptionModule:
+                    TradeItemDescriptionInformation:
+                      DescriptionShort:
+                        - LanguageCode: da
+                          Value: Auto generated apple case
+                      BrandNameInformation:
+                        BrandName: CodexBot
+                  InformationProviderOfTradeItem:
+                    Gln: '5790000500017'
+                    PartyName: GS1 Denmark
+                  GdsnTradeItemClassification:
+                    GpcCategoryCode: '10000201'
+                  TargetMarket:
+                    TargetMarketCountryCode:
+                      Value: '208'
+      responses:
+        '200':
+          description: Draft creation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftCreateResponse'
+              example:
+                RequestIdentifier: DraftRequest_1d7ba0c0-b541-453d-a6b7-85545f088812
+                Gs1ResponseMessage:
+                  GS1Response:
+                    - TransactionException:
+                        - GS1Error:
+                            - ErrorLevel: Error
+                              ErrorCode: SYS24
+                              ErrorDescription: Indholdsejer er ugyldig for afsender
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /CatalogueItem/Draft/CreateMany:
+    post:
+      tags: [CatalogueItem]
+      summary: Queue multiple draft creations (async)
+      description: Returns a `DraftRequest_*` identifier that must be polled via `/RequestStatus/Get`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DraftCreateManyRequest'
+      responses:
+        '200':
+          description: Request accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncAcknowledgement'
+              example:
+                RequestIdentifier: DraftRequest_383bba40-17c1-4e36-8775-167b367197e9
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /CatalogueItem/Draft/GetOne:
+    post:
+      tags: [CatalogueItem]
+      summary: Retrieve a draft by GTIN/market
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DraftGetRequest'
+            example:
+              Gtin: '05740600992545'
+              TargetMarket: '208'
+              DataSource: '5712345000007'
+      responses:
+        '200':
+          description: Full draft payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DraftGetResponse'
+        '404': { $ref: '#/components/responses/NotFound' }
+  /CatalogueItem/Live/CreateMany:
+    post:
+      tags: [CatalogueItem]
+      summary: Create live hierarchies asynchronously
+      description: |
+        Accepts full hierarchy definitions (parent pallets with child cases). Validation failures
+        return GS1 schema errors such as `G361` (XSD failure) or `SCHEMA` (invalid element order).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveCreateManyRequest'
+      responses:
+        '200':
+          description: Accepted for processing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncAcknowledgement'
+        '400':
+          description: Validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                Message: The request is invalid.
+                ModelState:
+                  request.Items[0].CatalogueItemChildItemLink[0].CatalogueItem:
+                    - InformationProviderOfTradeItem is required
+  /CatalogueItem/Live/WithdrawMany:
+    post:
+      tags: [CatalogueItem]
+      summary: Withdraw live publications asynchronously
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LiveWithdrawManyRequest'
+      responses:
+        '200':
+          description: Accepted for withdrawal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncAcknowledgement'
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /CatalogueItemPublication/AddMany:
+    post:
+      tags: [CatalogueItemPublication]
+      summary: Publish catalogue items to GLNs or target markets
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublicationAddManyRequest'
+            example:
+              Items:
+                - Identifier: pub_fb475453-b0c9-433d-bf9d-33921ca6c895
+                  DataSource: '5712345000007'
+                  Gtin: '05740600992545'
+                  TargetMarket: '208'
+                  PublishToGln:
+                    - '5712345000007'
+      responses:
+        '200': { $ref: '#/components/responses/AsyncAccepted' }
+        '400':
+          description: Validation error (e.g. target market already published)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /CatalogueItemPublication/DeleteMany:
+    post:
+      tags: [CatalogueItemPublication]
+      summary: Remove publication assignments asynchronously
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublicationDeleteManyRequest'
+      responses:
+        '200': { $ref: '#/components/responses/AsyncAccepted' }
+  /GdsnMessages/Inbound:
+    post:
+      tags: [GdsnMessages]
+      summary: Submit Base64-encoded GDSN XML
+      description: |
+        Accepts a Base64 string that wraps an entire GS1 CatalogueItem XML message. Even though the
+        Swagger UI documents `application/xml`, the body must still be sent as JSON with a single
+        `MessageContent` property containing the Base64 payload.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GdsnInboundRequest'
+            example:
+              MessageContent: PHRlc3Q+ZXhhbXBsZTwvdGVzdD4=
+      responses:
+        '202':
+          description: Accepted (well-formed XML queued for validation)
+        '500':
+          description: Invalid XML or envelope (sample observed when submitting `<test>`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                Message: An error has occurred.
+  /GrMessages/Inbound:
+    post:
+      tags: [GrMessages]
+      summary: Submit Global Registry XML (Base64)
+      description: Mirrors `/GdsnMessages/Inbound` but targets the Global Registry queue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GdsnInboundRequest'
+      responses:
+        '200':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AsyncAcknowledgement'
+              example:
+                RequestIdentifier: GrMessage_2b6d7a8c-18af-4f25-9ae1-bd9aa3b917f6
+        '404':
+          description: Endpoint unavailable (observed in UAT when feature disabled)
+  /Message/List:
+    post:
+      tags: [Messages]
+      summary: List publication messages
+      description: |
+        Returns audit trail entries for publish/withdraw flows. Supports keyset paging through the
+        `Paging.Offset` array returned as `Result.NextPageOffset`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessagesListRequest'
+            example:
+              Filter:
+                LastUpdatedDate: '2025-11-07T08:00:00Z'
+              Paging:
+                PageSize: 5
+      responses:
+        '200':
+          description: Paged list of messages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagesListResponse'
+              example:
+                Result:
+                  Items:
+                    - Id: 1153749
+                      DataSource: '5712345000007'
+                      Gtin: '05740600992545'
+                      TargetMarket: '208'
+                      DataRecipient: '5790001333016'
+                      Status: Deleted
+                      LastChangeDate: '2025-11-07T13:04:55Z'
+                    - Id: 1153750
+                      DataSource: '5712345000007'
+                      Gtin: '05740600992545'
+                      TargetMarket: '208'
+                      DataRecipient: '5790001333016'
+                      Status: Accepted
+                      LastChangeDate: '2025-11-07T13:05:01Z'
+                  NextPageOffset:
+                    - '1153750'
+                    - '2025-11-07T13:05:01Z'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /Message/GetReviewInformation:
+    post:
+      tags: [Messages]
+      summary: Detailed review info for a message
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageReviewRequest'
+      responses:
+        '200':
+          description: Review details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageReviewResponse'
+              example:
+                Items: []
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /RequestStatus/Get:
+    post:
+      tags: [RequestStatus]
+      summary: Poll asynchronous request state
+      requestBody:
+        required: true
+        content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestStatusRequest'
+              example:
+                RequestIdentifier: DraftRequest_1d7ba0c0-b541-453d-a6b7-85545f088812
+                IncludeGs1Response: true
+      responses:
+        '200':
+          description: Status wrapper
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestStatusResponse'
+              example:
+                Status: Done
+                Gs1ResponseMessage:
+                  GS1Response:
+                    - TransactionException:
+                        - GS1Error:
+                            - ErrorLevel: Error
+                              ErrorCode: SYS24
+                              ErrorDescription: Indholdsejer er ugyldig for afsender
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '500': { $ref: '#/components/responses/ServerError' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Invalid payload
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServerError:
+      description: Internal server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    AsyncAccepted:
+      description: Request accepted for asynchronous processing
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AsyncAcknowledgement'
+          example:
+            RequestIdentifier: PublicationAddRequest_c2fd76c0-b725-4e26-9c05-20a1c2d43c7a
+  schemas:
+    TokenRequest:
+      type: object
+      required: [UserEmail, Password]
+      properties:
+        UserEmail: { type: string, format: email }
+        Password: { type: string, format: password }
+        Gln: { type: string, description: Optional GLN for company selection }
+    DraftCreateRequest:
+      type: object
+      required: [DraftItem]
+      properties:
+        DraftItem:
+          $ref: '#/components/schemas/DraftItem'
+    DraftItem:
+      type: object
+      required: [Identifier, DataRecipient, TradeItem]
+      properties:
+        Identifier: { type: string }
+        DataRecipient: { type: string }
+        TradeItem:
+          $ref: '#/components/schemas/TradeItem'
+    TradeItem:
+      type: object
+      properties:
+        Gtin: { type: string }
+        TargetSector:
+          type: array
+          items: { type: string }
+        TradeItemDescriptionModule:
+          type: object
+          additionalProperties: true
+        TradeItemMeasurementsModule:
+          type: object
+          additionalProperties: true
+        InformationProviderOfTradeItem:
+          type: object
+          properties:
+            Gln: { type: string }
+            PartyName: { type: string }
+        GdsnTradeItemClassification:
+          type: object
+          properties:
+            GpcCategoryCode: { type: string }
+        TargetMarket:
+          type: object
+          properties:
+            TargetMarketCountryCode:
+              type: object
+              properties:
+                Value: { type: string }
+        TradeItemSynchronisationDates:
+          type: object
+          additionalProperties: true
+        AdditionalProperties:
+          additionalProperties: true
+    DraftCreateResponse:
+      type: object
+      properties:
+        RequestIdentifier: { type: string }
+        Gs1ResponseMessage:
+          $ref: '#/components/schemas/Gs1ResponseMessage'
+    DraftCreateManyRequest:
+      type: object
+      required: [Items]
+      properties:
+        Items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DraftItem'
+    DraftGetRequest:
+      type: object
+      required: [Gtin, TargetMarket]
+      properties:
+        Gtin: { type: string }
+        TargetMarket: { type: string }
+        DataSource: { type: string }
+    DraftGetResponse:
+      type: object
+      properties:
+        TradeItem:
+          $ref: '#/components/schemas/TradeItem'
+        CatalogueItemInfo:
+          $ref: '#/components/schemas/CatalogueItemInfo'
+    CatalogueItemInfo:
+      type: object
+      properties:
+        Id: { type: string }
+        DataRecipient: { type: string }
+        Live: { type: boolean }
+        Published: { type: boolean }
+        Deleted: { type: boolean }
+    LiveCreateManyRequest:
+      type: object
+      required: [DocumentCommand, Items]
+      properties:
+        DocumentCommand:
+          type: string
+          enum: [Add, Change, Correct]
+        Items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LiveCatalogueItem'
+    LiveCatalogueItem:
+      type: object
+      required: [Identifier, DataRecipient, TradeItem]
+      properties:
+        Identifier: { type: string }
+        DataRecipient: { type: string }
+        TradeItem:
+          $ref: '#/components/schemas/TradeItem'
+        CatalogueItemChildItemLink:
+          type: array
+          items:
+            type: object
+            properties:
+              Quantity: { type: integer }
+              CatalogueItem:
+                type: object
+                properties:
+                  Identifier: { type: string }
+                  TradeItem:
+                    $ref: '#/components/schemas/TradeItem'
+    LiveWithdrawManyRequest:
+      type: object
+      required: [Items]
+      properties:
+        Items:
+          type: array
+          items:
+            type: object
+            properties:
+              Identifier: { type: string }
+              DataSource: { type: string }
+              Gtin: { type: string }
+              TargetMarket: { type: string }
+              DataRecipients:
+                type: array
+                items: { type: string }
+    PublicationAddManyRequest:
+      type: object
+      required: [Items]
+      properties:
+        Items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicationItem'
+    PublicationDeleteManyRequest:
+      type: object
+      required: [Items]
+      properties:
+        Items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicationItem'
+    PublicationItem:
+      type: object
+      required: [Identifier, DataSource, Gtin, TargetMarket]
+      properties:
+        Identifier: { type: string }
+        DataSource: { type: string }
+        Gtin: { type: string }
+        TargetMarket: { type: string }
+        PublishToGln:
+          type: array
+          items: { type: string }
+        PublishToTargetMarket: { type: string }
+    GdsnInboundRequest:
+      type: object
+      required: [MessageContent]
+      properties:
+        MessageContent:
+          type: string
+          description: Base64 encoded XML document
+    MessagesListRequest:
+      type: object
+      properties:
+        Filter:
+          type: object
+          properties:
+            LastUpdatedDate:
+              type: string
+              format: date-time
+        Paging:
+          type: object
+          properties:
+            PageSize:
+              type: integer
+            Offset:
+              type: array
+              items: { type: string }
+    MessagesListResponse:
+      type: object
+      properties:
+        Result:
+          type: object
+          properties:
+            Items:
+              type: array
+              items:
+                type: object
+                properties:
+                  Id: { type: integer }
+                  DataSource: { type: string }
+                  Gtin: { type: string }
+                  TargetMarket: { type: string }
+                  DataRecipient: { type: string }
+                  Status: { type: string }
+                  LastChangeDate: { type: string }
+            NextPageOffset:
+              type: array
+              items: { type: string }
+    MessageReviewRequest:
+      type: object
+      required: [MessageId]
+      properties:
+        MessageId: { type: integer }
+    MessageReviewResponse:
+      type: object
+      properties:
+        Items:
+          type: array
+          items: { type: object }
+    RequestStatusRequest:
+      type: object
+      required: [RequestIdentifier]
+      properties:
+        RequestIdentifier: { type: string }
+        IncludeGs1Response: { type: boolean, default: false }
+    RequestStatusResponse:
+      type: object
+      properties:
+        Status: { type: string }
+        Gs1ResponseMessage:
+          $ref: '#/components/schemas/Gs1ResponseMessage'
+    AsyncAcknowledgement:
+      type: object
+      properties:
+        RequestIdentifier: { type: string }
+    Gs1ResponseMessage:
+      type: object
+      additionalProperties: true
+      description: Raw GS1 response payload as returned by the API.
+    ErrorResponse:
+      type: object
+      properties:
+        Message: { type: string }
+        ModelState:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }
